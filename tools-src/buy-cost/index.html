@@ -76,10 +76,11 @@ a { color:var(--acc); }
   </div>
   <div class="row">
     <button class="p" id="btn-decide" type="button">🎯 按现价定级：能不能买</button>
-    <span class="hint">信号：买点位置 / 量价 / 盘口 / 换手 / 估值 / 仓位纪律 / 波动。仓位纪律会用到 2️⃣ 里的持仓与计划股数，先填更准。</span>
+    <span class="hint">信号十类：买点位置 / 量价 / 盘口 / 换手 / 估值 / 仓位纪律 / 波动 + 浮盈浮亏 / 现金动用 / 集中度（后三个要用 2️⃣ 持仓与 3️⃣ 现金，填上才参与打分）。</span>
   </div>
   <div id="verdict" hidden>
     <div class="row" style="margin-top:6px"><span class="big" id="v-grade" style="font-size:26px"></span><span class="chip" id="v-score"></span></div>
+    <p class="hint" id="v-snap" style="margin:2px 0 6px"></p>
     <div id="v-signals"></div>
     <p class="sig zero" id="v-advice" style="margin-top:8px"></p>
     <div class="row"><button id="btn-copy" type="button">📋 复制决策意见</button></div>

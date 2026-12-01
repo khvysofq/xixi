@@ -157,3 +157,40 @@ test('反推防呆：缺数、现金为 0、目标填反', () => {
   assert.equal(priceForBudget({ holdShares: 900, holdCost: 10, cash: 0, targetCost: 9 }).ok, false);
   assert.equal(priceForBudget({ holdShares: 900, holdCost: 10, cash: -5, targetCost: 9 }).ok, false);
 });
+
+test('仓位信号：深浮亏补仓-1、满仓现金-2、集中度爆表-2', () => {
+  const q = { price: 8, prevClose: 7.9, high: 8.1, low: 7.8, pct: 1.3, volRatio: 1, turnover: 3, pe: 10 };
+  const d = decide({ quote: q, plan: { buyPrice: 8, buyShares: 1800, holdShares: 900, holdCost: 20, cash: 15000 } });
+  assert.ok(d.signals.some((x) => x.name === '浮盈浮亏' && x.delta === -1 && x.text.includes('浮亏 -60')), JSON.stringify(d.signals.find((x) => x.name === '浮盈浮亏')));
+  assert.ok(d.signals.some((x) => x.name === '现金动用' && x.delta === -2 && x.text.includes('96%')));
+  assert.ok(d.signals.some((x) => x.name === '集中度' && x.delta === -2));
+  assert.ok(d.score <= 0 && d.grade === '不建议');
+});
+
+test('仓位信号：成本下方摊亏+1、留足子弹+1、集中度可控', () => {
+  const q = { price: 8.6, prevClose: 8.5, high: 8.7, low: 8.4, pct: 1.2, volRatio: 1.4, turnover: 3, pe: 12 };
+  const d = decide({ quote: q, plan: { buyPrice: 8.6, buyShares: 100, holdShares: 900, holdCost: 10, cash: 100000 } });
+  assert.ok(d.signals.some((x) => x.name === '浮盈浮亏' && x.delta === 1), JSON.stringify(d.signals));
+  assert.ok(d.signals.some((x) => x.name === '现金动用' && x.delta === 1 && x.text.includes('1%')));
+  assert.ok(d.signals.some((x) => x.name === '集中度' && x.delta === 0));
+});
+
+test('浮盈 30% 上方加仓 → 提示金字塔该越加越薄', () => {
+  const q = { price: 13, prevClose: 12.9, high: 13.1, low: 12.8, turnover: 3 };
+  const d = decide({ quote: q, plan: { buyPrice: 13, buyShares: 900, holdShares: 900, holdCost: 10 } });
+  assert.ok(d.signals.some((x) => x.name === '浮盈浮亏' && x.delta === -1 && x.text.includes('金字塔')));
+});
+
+test('没填持仓现金：三个仓位信号缺席，其余照常（向后兼容）', () => {
+  const q = { price: 12.5, prevClose: 12.6, high: 12.7, low: 12.2, pct: -0.8, volRatio: 1.3, turnover: 4, pe: 14 };
+  const d = decide({ quote: q, plan: {} });
+  assert.ok(!d.signals.some((x) => x.name === '浮盈浮亏' || x.name === '现金动用' || x.name === '集中度'));
+  assert.ok(d.signals.length >= 4);
+});
+
+test('买入金额超可用现金：判方案不可行而不是百分比笑话', () => {
+  const q = { price: 1482.8, high: 1486, low: 1450, turnover: 3 };
+  const d = decide({ quote: q, plan: { buyPrice: 1482.8, buyShares: 100, holdShares: 900, holdCost: 1650, cash: 15000 } });
+  const x = d.signals.find((s) => s.name === '现金动用');
+  assert.ok(x && x.delta === -2 && x.text.includes('方案不可行'), JSON.stringify(x));
+});

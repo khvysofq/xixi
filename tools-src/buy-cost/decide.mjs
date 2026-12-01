@@ -20,7 +20,7 @@ function decide({ quote = {}, plan = {} } = {}) {
   const q = {};
   for (const k of ['price', 'prevClose', 'open', 'high', 'low', 'pct', 'volRatio', 'turnover', 'outer', 'inner', 'pe', 'pb', 'floatCap', 'amp', 'limitUp', 'limitDown']) q[k] = qnum(quote[k]);
   const p = {};
-  for (const k of ['buyPrice', 'buyShares', 'holdShares', 'holdCost']) p[k] = qnum(plan[k]);
+  for (const k of ['buyPrice', 'buyShares', 'holdShares', 'holdCost', 'cash']) p[k] = qnum(plan[k]);
 
   const buy = f(p.buyPrice) ? p.buyPrice : q.price;
   const signals = [];
@@ -95,6 +95,38 @@ function decide({ quote = {}, plan = {} } = {}) {
   // 7. 波动与特殊位
   if (f(q.amp) && q.amp > 7) add('波动', -1, `日内振幅 ${q.amp.toFixed(2)}%，波动剧烈，建议分批、降低单笔预期`);
   if (f(q.limitUp) && f(buy) && buy >= q.limitUp - 0.005) add('特殊位', -1, `买点即涨停价 ${q.limitUp}——排板只有排队，没有确定性`);
+
+  // 8. 浮盈浮亏状态（持仓成本 vs 现价：决定这次补仓的性质）
+  if (f(p.holdCost) && p.holdCost > 0 && f(p.holdShares) && p.holdShares > 0 && f(q.price) && q.price > 0) {
+    const pnl = (q.price / p.holdCost - 1) * 100;
+    if (pnl <= -20) add('浮盈浮亏', -1, `持仓浮亏 ${pnl.toFixed(1)}%：补仓是摊低成本，也是赌反弹——只有基本面没坏、估值在低位才站得住，否则是沉没成本加码`);
+    else if (pnl <= -5 && f(buy) && buy < p.holdCost) add('浮盈浮亏', 1, `持仓浮亏 ${pnl.toFixed(1)}%，按 ${buy} 买在成本下方，机制上就在摊薄浮亏`);
+    else if (pnl >= 30 && f(buy) && buy > p.holdCost) add('浮盈浮亏', -1, `已浮盈 +${pnl.toFixed(1)}%，在成本上方加仓会把安全垫换成风险敞口——盈利变本金，金字塔该越加越薄`);
+    else add('浮盈浮亏', 0, `持仓${pnl >= 0 ? '浮盈 +' : '浮亏 '}${pnl.toFixed(1)}%，不深不浅，中性区`);
+  }
+
+  // 9. 现金动用（火力分配）
+  if (f(p.cash) && p.cash > 0 && f(buy) && f(p.buyShares) && p.buyShares > 0) {
+    const addCash = buy * p.buyShares;
+    const ratio = addCash / p.cash;
+    if (ratio > 1) add('现金动用', -2, `这一笔要 ${fmtWan(addCash)}，超出可用现金 ${fmtWan(p.cash)}（${ratio.toFixed(1)} 倍）——方案不可行，先砍股数或补资金`);
+    else if (ratio > 0.9) add('现金动用', -2, `这一笔动用 ${(ratio * 100).toFixed(0)}% 的可用现金（${fmtWan(p.cash)}）——满仓进场，再跌就没有子弹接`);
+    else if (ratio > 0.6) add('现金动用', -1, `这一笔动用 ${(ratio * 100).toFixed(0)}% 的可用现金，偏重了，建议分 2~3 批进`);
+    else add('现金动用', 1, `这一笔仅动用 ${(ratio * 100).toFixed(0)}% 的可用现金（${fmtWan(p.cash)}），留了子弹，跌了有得接`);
+  }
+
+  // 10. 单票集中度（买完之后占家当多少）
+  if (f(p.cash) && p.cash > 0 && f(q.price) && q.price > 0 && f(p.holdShares) && p.holdShares > 0) {
+    const addCash = (f(buy) && f(p.buyShares) && p.buyShares > 0) ? buy * p.buyShares : 0;
+    const posVal = q.price * p.holdShares + addCash;
+    const total = posVal + Math.max(p.cash - addCash, 0);
+    if (total > 0) {
+      const r = posVal / total * 100;
+      if (r > 70) add('集中度', -2, `买完后这只票占你总资产 ${r.toFixed(0)}%——集中度危险，一次回撤伤及全局`);
+      else if (r > 50) add('集中度', -1, `买完后单票占总资产 ${r.toFixed(0)}%，建议控制在 50% 以内`);
+      else add('集中度', 0, `买完后单票占总资产 ${r.toFixed(0)}%，集中度可控`);
+    }
+  }
 
   // 等级只从分数派生
   const grade = score >= 5 ? '建议' : score >= 0 ? '谨慎' : '不建议';

@@ -104,6 +104,7 @@ el('btn-decide').addEventListener('click', function () {
     buyPrice: (q && q.price) || v('buy-price'),
     buyShares: v('buy-shares'),
     holdShares: v('hold-shares'), holdCost: v('hold-cost'),
+    cash: v('cash'),
   };
   var d = decide({ quote: q, plan: plan });
   state.lastVerdict = { d: d, q: q, plan: plan };
@@ -112,6 +113,16 @@ el('btn-decide').addEventListener('click', function () {
   g.textContent = d.grade;
   g.className = 'big ' + (d.grade === '建议' ? 'good' : d.grade === '谨慎' ? 'warn' : 'bad');
   el('v-score').textContent = '盘面分 ' + (d.score > 0 ? '+' : '') + d.score;
+  var snap = el('v-snap');
+  var bits = [];
+  var hs = Number(v('hold-shares')), hc = Number(v('hold-cost')), ca = Number(v('cash')), bs = Number(v('buy-shares'));
+  if (hs > 0 && hc > 0 && q.price > 0) {
+    var pnl = (q.price / hc - 1) * 100;
+    bits.push('持仓 ' + hs.toLocaleString() + ' 股 @' + hc + '（现价' + (pnl >= 0 ? '浮盈+' : '浮亏') + pnl.toFixed(1) + '%）');
+  }
+  if (bs > 0) bits.push('本次买 ' + bs.toLocaleString() + ' 股 ≈ ' + money(((q.price || Number(v('buy-price')) || 0) * bs)));
+  if (ca > 0) bits.push('可用现金 ' + money(ca));
+  snap.textContent = bits.length ? '定级输入：' + bits.join('，') : '定级输入：只用了盘面——把 2️⃣ 的持仓和 3️⃣ 的现金填上，浮盈浮亏 / 现金动用 / 集中度三个信号才会参与打分';
   var box = el('v-signals');
   box.innerHTML = '';
   d.signals.forEach(function (s) {
