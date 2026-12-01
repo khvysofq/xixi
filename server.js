@@ -7,6 +7,7 @@ const path = require('node:path');
 const sceneGuide = require('./lib/scene-guide.js');
 const enWriting = require('./lib/en-writing.js');
 const resumePro = require('./lib/resume-pro.js');
+const quote = require('./lib/quote.js');
 
 const publicDir = path.join(__dirname, 'public');
 const port = Number(process.env.PORT || 10801);
@@ -14,6 +15,7 @@ const host = process.env.HOST || '0.0.0.0';
 const API_PATH = '/api/scene-guide';
 const WRITE_PATH = '/api/en-writing';
 const RESUME_PATH = '/api/resume-pro';
+const QUOTE_PATH = '/api/quote';
 const MAX_BODY_BYTES = 12000;
 const BOOT_AT = new Date(); // 健在哪个代码版本上跑的，靠这个时间跟文件 mtime 对
 
@@ -111,6 +113,10 @@ const GEN_APIS = {
 async function handleApi(req, res, pathname) {
   if (pathname.endsWith('/health') && GEN_APIS[pathname.slice(0, pathname.lastIndexOf('/health'))]) {
     await apiHealth(req, res, pathname);
+    return;
+  }
+  if (pathname === QUOTE_PATH) {
+    await quote.handle(req, res, clientIp(req));
     return;
   }
   const api = GEN_APIS[pathname];
