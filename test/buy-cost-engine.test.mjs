@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { calcAvg, sharesForTarget, priceForTarget, normCode } from '../tools-src/buy-cost/cost.mjs';
+import { calcAvg, sharesForTarget, priceForTarget, priceForBudget, normCode } from '../tools-src/buy-cost/cost.mjs';
 import { decide, quoteFromTencent, fmtWan } from '../tools-src/buy-cost/decide.mjs';
 
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -131,4 +131,29 @@ test('fmtWan：亿/万自适应', () => {
   assert.equal(fmtWan(35000), '3.5 万');
   assert.equal(fmtWan(150000000), '1.50 亿');
   assert.equal(fmtWan(800), '800 元');
+});
+
+test('反推（现金口径）：900@10、现金 10800、目标 9.2 → 最高 8.625 买 1200 股', () => {
+  const r = priceForBudget({ holdShares: 900, holdCost: 10, cash: 10800, targetCost: 9.2 });
+  assert.equal(r.ok, true);
+  assert.ok(Math.abs(r.price - 8.625) < 1e-6, String(r.price));
+  assert.equal(r.shares, 1200);
+  assert.ok(Math.abs(r.actualCost - 9.2142857) < 1e-4, String(r.actualCost));
+  assert.equal(r.caution, null);
+  // 独立复核
+  const chk = (900 * 10 + r.shares * r.price) / (900 + r.shares);
+  assert.ok(Math.abs(chk - r.actualCost) < 1e-6);
+});
+
+test('反推：目标太激进 → 出 caution 而不是硬算完', () => {
+  const r = priceForBudget({ holdShares: 900, holdCost: 10, cash: 100000, targetCost: 1 });
+  assert.equal(r.ok, true);
+  assert.ok(r.caution && r.caution.includes('目标偏激进'), JSON.stringify(r.caution));
+  assert.ok(r.shares > 5 * 900);
+});
+
+test('反推防呆：缺数、现金为 0、目标填反', () => {
+  assert.equal(priceForBudget({ holdShares: 0, holdCost: 10, cash: 1000, targetCost: 9 }).ok, false);
+  assert.equal(priceForBudget({ holdShares: 900, holdCost: 10, cash: 0, targetCost: 9 }).ok, false);
+  assert.equal(priceForBudget({ holdShares: 900, holdCost: 10, cash: -5, targetCost: 9 }).ok, false);
 });

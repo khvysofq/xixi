@@ -1,7 +1,7 @@
 // 补仓成本计算器 · 前端逻辑（构建时与引擎一起内联成单文件）
-/* global calcAvg, sharesForTarget, priceForTarget, normCode, decide, quoteFromTencent, fmtWan */
+/* global calcAvg, priceForBudget, normCode, decide, quoteFromTencent, fmtWan */
 
-var state = { quote: null, lastCalc: null, lastVerdict: null };
+var state = { quote: null, lastVerdict: null };
 
 function el(id) { return document.getElementById(id); }
 function mk(tag, cls, txt) {
@@ -23,64 +23,7 @@ function v(id) { return el(id).value; }
 function money(x) { return x >= 1e8 ? (x / 1e8).toFixed(2) + ' 亿' : x >= 1e4 ? (x / 1e4).toFixed(2) + ' 万' : x.toFixed(2) + ' 元'; }
 function p2(x) { return (x >= 0 ? '+' : '') + x.toFixed(2); }
 
-// ---------- 1️⃣ 成本计算 ----------
-function planInput() {
-  return {
-    holdShares: v('hold-shares'), holdCost: v('hold-cost'),
-    buyPrice: v('buy-price'), buyShares: v('buy-shares'),
-    feeRate: v('fee-rate'), feeMin: v('fee-min'),
-  };
-}
-el('btn-calc').addEventListener('click', function () {
-  var r = calcAvg(planInput());
-  if (!r.ok) { toast(r.errors[0]); return; }
-  state.lastCalc = r;
-  el('calc-out').hidden = false;
-  var nc = el('new-cost');
-  nc.textContent = '新成本 ' + r.newCost.toFixed(3) + ' 元';
-  nc.className = 'big ' + (r.direction === 'down' ? 'good' : r.direction === 'up' ? 'warn' : '');
-  var chips = el('calc-chips');
-  chips.innerHTML = '';
-  chips.appendChild(mk('span', 'chip', '持股 ' + r.newShares.toLocaleString() + ' 股'));
-  chips.appendChild(mk('span', 'chip', '成本变化 ' + p2(r.costDelta) + ' 元（' + p2(r.costMovePct) + '%）'));
-  chips.appendChild(mk('span', 'chip', '新增资金 ' + money(r.addedCash + r.fee)));
-  chips.appendChild(mk('span', 'chip', '总投入 ' + money(r.totalCost)));
-  chips.appendChild(mk('span', 'chip', '按买入价要涨 ' + r.needRisePct.toFixed(2) + '% 才回本'));
-  if (r.fee > 0) chips.appendChild(mk('span', 'chip', '含手续费 ' + r.fee.toFixed(2) + ' 元'));
-  jumpTo(el('calc-out'));
-});
-
-function baseForReverse() {
-  var i = planInput();
-  if (!(Number(i.holdShares) > 0) || !(Number(i.holdCost) > 0) || !(Number(i.buyPrice) > 0)) {
-    toast('先把当前持股、成本价、买入价填好');
-    return null;
-  }
-  return i;
-}
-el('btn-shares').addEventListener('click', function () {
-  var i = baseForReverse();
-  if (!i) return;
-  var r = sharesForTarget({ holdShares: i.holdShares, holdCost: i.holdCost, buyPrice: i.buyPrice, targetCost: v('target-cost') });
-  var out = el('rev-out');
-  out.hidden = false;
-  if (!r.ok) { out.textContent = '⚠ ' + r.errors[0]; return; }
-  out.textContent = '要把成本摊/抬到 ' + v('target-cost') + ' 元：\n'
-    + '需买入 ' + r.shares.toLocaleString() + ' 股（按 100 股取整），动用资金约 ' + money(r.cash)
-    + '。\n精确值 ' + r.exact.toFixed(1) + ' 股；注意目标成本必须落在当前成本与买入价之间。';
-});
-el('btn-price').addEventListener('click', function () {
-  var i = baseForReverse();
-  if (!i) return;
-  var r = priceForTarget({ holdShares: i.holdShares, holdCost: i.holdCost, buyShares: i.buyShares, targetCost: v('target-cost') });
-  var out = el('rev-out');
-  out.hidden = false;
-  if (!r.ok) { out.textContent = '⚠ ' + r.errors[0]; return; }
-  out.textContent = '按买入 ' + Number(i.buyShares).toLocaleString() + ' 股把成本做到 ' + v('target-cost') + ' 元：\n'
-    + '买入价应为 ' + r.price.toFixed(3) + ' 元（挂单前再和盘面对一下）。';
-});
-
-// ---------- 2️⃣ 行情 + 定级 ----------
+// ---------- 1️⃣ 盘面 + 定级 ----------
 function renderQuote(q) {
   var box = el('quote-box');
   box.innerHTML = '';
@@ -108,7 +51,11 @@ function renderQuote(q) {
     tb.appendChild(tr);
   });
   box.appendChild(tb);
-  if (q.price > 0 && !v('d-buy-price')) el('d-buy-price').placeholder = '默认=' + q.price;
+  // 动线衔接：现价即买入参考价
+  if (q.price > 0) {
+    el('buy-price').value = String(q.price);
+    el('bp-src').textContent = '（现价已带入）';
+  }
 }
 
 el('btn-quote').addEventListener('click', function () {
@@ -132,7 +79,7 @@ el('btn-quote').addEventListener('click', function () {
       }
       state.quote = j.data;
       renderQuote(j.data);
-      toast(j.data.name + ' 行情已更新' + (j.data.cached ? '（15 秒缓存）' : ''));
+      toast(j.data.name + ' 盘面已更新' + (j.data.cached ? '（15 秒缓存）' : '') + '，买入价已带入现价');
     }, function (e) {
       btn.disabled = false;
       el('manual-box').hidden = false;
@@ -154,8 +101,8 @@ function manualQuote() {
 el('btn-decide').addEventListener('click', function () {
   var q = state.quote || manualQuote();
   var plan = {
-    buyPrice: v('d-buy-price') || (q && q.price) || v('buy-price'),
-    buyShares: v('d-buy-shares') || v('buy-shares'),
+    buyPrice: (q && q.price) || v('buy-price'),
+    buyShares: v('buy-shares'),
     holdShares: v('hold-shares'), holdCost: v('hold-cost'),
   };
   var d = decide({ quote: q, plan: plan });
@@ -203,5 +150,47 @@ el('btn-copy').addEventListener('click', function () {
   } else fallback();
 });
 
+// ---------- 2️⃣ 买入后成本 ----------
+el('btn-calc').addEventListener('click', function () {
+  var r = calcAvg({
+    holdShares: v('hold-shares'), holdCost: v('hold-cost'),
+    buyPrice: v('buy-price'), buyShares: v('buy-shares'),
+    feeRate: v('fee-rate'), feeMin: v('fee-min'),
+  });
+  if (!r.ok) { toast(r.errors[0]); return; }
+  el('calc-out').hidden = false;
+  var nc = el('new-cost');
+  nc.textContent = '新成本 ' + r.newCost.toFixed(3) + ' 元';
+  nc.className = 'big ' + (r.direction === 'down' ? 'good' : r.direction === 'up' ? 'warn' : '');
+  var chips = el('calc-chips');
+  chips.innerHTML = '';
+  chips.appendChild(mk('span', 'chip', '持股 ' + r.newShares.toLocaleString() + ' 股'));
+  chips.appendChild(mk('span', 'chip', '成本变化 ' + p2(r.costDelta) + ' 元（' + p2(r.costMovePct) + '%）'));
+  chips.appendChild(mk('span', 'chip', '新增资金 ' + money(r.addedCash + r.fee)));
+  chips.appendChild(mk('span', 'chip', '总投入 ' + money(r.totalCost)));
+  chips.appendChild(mk('span', 'chip', '按买入价要涨 ' + r.needRisePct.toFixed(2) + '% 才回本'));
+  if (r.fee > 0) chips.appendChild(mk('span', 'chip', '含手续费 ' + r.fee.toFixed(2) + ' 元'));
+  jumpTo(el('calc-out'));
+});
+
+// ---------- 3️⃣ 反推：目标成本 + 现金 → 应买价 ----------
+el('btn-reverse').addEventListener('click', function () {
+  var r = priceForBudget({
+    holdShares: v('hold-shares'), holdCost: v('hold-cost'),
+    cash: v('cash'), targetCost: v('target-cost'),
+  });
+  var out = el('rev-out');
+  out.hidden = false;
+  if (!r.ok) { out.textContent = '⚠ ' + r.errors[0]; return; }
+  var lines = [
+    '应买价（上限）：' + r.price.toFixed(3) + ' 元/股',
+    '可买：' + r.shares.toLocaleString() + ' 股（整手），动用 ' + money(r.cashUsed) + '，剩 ' + money(Number(v('cash')) - r.cashUsed),
+    '届时持仓成本：' + r.actualCost.toFixed(3) + ' 元（目标 ' + v('target-cost') + '）',
+    r.hint,
+  ];
+  if (r.caution) lines.push(r.caution);
+  out.textContent = lines.join('\n');
+});
+
 // 测试钩子（构建产物里保留，jsdom 断言用）
-window.__bc = { calcAvg: calcAvg, sharesForTarget: sharesForTarget, priceForTarget: priceForTarget, normCode: normCode, decide: decide, quoteFromTencent: quoteFromTencent };
+window.__bc = { calcAvg: calcAvg, priceForBudget: priceForBudget, normCode: normCode, decide: decide, quoteFromTencent: quoteFromTencent };

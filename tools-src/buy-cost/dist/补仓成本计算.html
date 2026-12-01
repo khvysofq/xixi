@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>补仓成本计算器 · 加权成本 + 交易员决策定级</title>
+<title>补仓成本计算器 · 先看盘，再算账</title>
 <style>
 :root { --bg:#0f1216; --card:#171c23; --line:#28303b; --tx:#dfe6ef; --dim:#8b98a9;
   --good:#3ecf8e; --warn:#e8b93e; --bad:#ef6a6a; --acc:#5aa7ff; }
@@ -47,36 +47,13 @@ a { color:var(--acc); }
 </head>
 <body>
 <h1>📈 补仓成本计算器</h1>
-<p class="sub">加权平均成本、反推摊薄、实时盘面 + 交易员视角定级。成本计算纯本机；行情只把<b>股票代码</b>发给自己服务器代抓（腾讯公开行情），不传任何持仓数据。离线或 file:// 双击打开时自动切换手动输入模式。</p>
+<p class="sub">使用动线：<b>① 选个股看盘面，判断现价能不能买 → ② 要买的话，按现价买完成本变多少 → ③ 反推「做到目标成本、这些现金最高什么价买」</b>。成本与定级纯本机计算；行情只把股票代码发给自己服务器代抓（腾讯公开行情），不传任何持仓数据。离线 / file:// 打开自动切手填盘面。</p>
 
 <div class="card">
-  <h2>1️⃣ 买入后的持仓成本</h2>
-  <div class="grid">
-    <div><label>当前持股（股）</label><input id="hold-shares" value="900"></div>
-    <div><label>当前成本价</label><input id="hold-cost" value="10"></div>
-    <div><label>买入价</label><input id="buy-price" value="12"></div>
-    <div><label>计划买入（股）</label><input id="buy-shares" value="900"></div>
-    <div><label>手续费率 %（选填）</label><input id="fee-rate" placeholder="如 0.025"></div>
-    <div><label>单笔最低费（选填）</label><input id="fee-min" placeholder="如 5"></div>
-  </div>
-  <div class="row"><button class="p" id="btn-calc" type="button">🧮 算新成本</button><span class="hint">卖出印花税、过户费按券商口径另计，这里只算买入佣金</span></div>
-  <div id="calc-out" hidden>
-    <div class="big" id="new-cost"></div>
-    <div id="calc-chips"></div>
-  </div>
-  <div class="row" style="border-top:1px dashed var(--line);padding-top:10px;margin-top:14px">
-    <label style="margin:0">反推：目标成本</label><input id="target-cost" class="wide" placeholder="如 9.5">
-    <button id="btn-shares" type="button">要买多少股？</button>
-    <button id="btn-price" type="button">按上面股数，什么价买？</button>
-  </div>
-  <pre class="out" id="rev-out" hidden></pre>
-</div>
-
-<div class="card">
-  <h2>2️⃣ 实时盘面 + 交易员定级</h2>
+  <h2>1️⃣ 选个股：实时盘面 + 现价能不能买</h2>
   <div class="row" style="margin-top:0">
     <label style="margin:0">股票代码</label><input id="code" class="wide" placeholder="600519 / 000001 / 300750">
-    <button class="p" id="btn-quote" type="button">📡 拉实时行情</button>
+    <button class="p" id="btn-quote" type="button">📡 拉实时盘面</button>
     <button id="btn-manual" type="button">✍ 手填盘面</button>
   </div>
   <div id="quote-box" hidden></div>
@@ -95,13 +72,12 @@ a { color:var(--acc); }
       <div><label>PB</label><input id="m-pb"></div>
       <div><label>振幅 %</label><input id="m-amp"></div>
     </div>
-    <p class="hint">手填模式适合盘后、港股美股（此工具只代抓 A 股）或不想联网时；留空的字段对应信号自动跳过。</p>
+    <p class="hint">手填适合盘后、港美股（此工具只代抓 A 股）或断网时；留空字段对应信号自动跳过。</p>
   </div>
   <div class="row">
-    <label style="margin:0">本次决策买入价</label><input id="d-buy-price" placeholder="默认=现价">
-    <label style="margin:0">本次买入股数</label><input id="d-buy-shares" placeholder="默认=上面计划">
+    <button class="p" id="btn-decide" type="button">🎯 按现价定级：能不能买</button>
+    <span class="hint">信号：买点位置 / 量价 / 盘口 / 换手 / 估值 / 仓位纪律 / 波动。仓位纪律会用到 2️⃣ 里的持仓与计划股数，先填更准。</span>
   </div>
-  <div class="row"><button class="p" id="btn-decide" type="button">🎯 交易员定级</button><span class="hint">信号：买点位置 / 量价 / 盘口 / 换手 / 估值 / 仓位纪律 / 波动</span></div>
   <div id="verdict" hidden>
     <div class="row" style="margin-top:6px"><span class="big" id="v-grade" style="font-size:26px"></span><span class="chip" id="v-score"></span></div>
     <div id="v-signals"></div>
@@ -111,7 +87,35 @@ a { color:var(--acc); }
 </div>
 
 <div class="card">
-  <p class="hint" style="margin:0">⚠️ 定级只是把盘面与纪律规则化，供决策参考，<b>不构成投资建议</b>；行情有延迟，以交易所为准。仓位纪律信号会用到你在 1️⃣ 里填的持仓——先算成本再定级更准。</p>
+  <h2>2️⃣ 按现价买入后：持仓成本变多少</h2>
+  <div class="grid">
+    <div><label>当前持股（股）</label><input id="hold-shares" value="900"></div>
+    <div><label>当前成本价</label><input id="hold-cost" value="10"></div>
+    <div><label>买入价 <span class="hint" id="bp-src"></span></label><input id="buy-price" value="12"></div>
+    <div><label>计划买入（股）</label><input id="buy-shares" value="900"></div>
+    <div><label>手续费率 %（选填）</label><input id="fee-rate" placeholder="如 0.025"></div>
+    <div><label>单笔最低费（选填）</label><input id="fee-min" placeholder="如 5"></div>
+  </div>
+  <div class="row"><button class="p" id="btn-calc" type="button">🧮 算新成本</button><span class="hint">拉过盘面后买入价自动填为现价（可改）；卖出印花税、过户费按券商口径另计，这里只算买入佣金</span></div>
+  <div id="calc-out" hidden>
+    <div class="big" id="new-cost"></div>
+    <div id="calc-chips"></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>3️⃣ 反推：目标成本 + 可投入现金 → 最高什么价买</h2>
+  <div class="row" style="margin-top:0">
+    <div><label>目标成本</label><input id="target-cost" placeholder="如 9.2"></div>
+    <div><label>可投入现金（元）</label><input id="cash" class="wide" placeholder="如 10800"></div>
+    <button class="p" id="btn-reverse" type="button">🔁 算应买价</button>
+  </div>
+  <p class="hint" style="margin:6px 0 0">用 2️⃣ 的当前持股与成本；现金按 100 股整手折算。</p>
+  <pre class="out" id="rev-out" hidden></pre>
+</div>
+
+<div class="card">
+  <p class="hint" style="margin:0">⚠️ 定级只是把盘面与纪律规则化，供决策参考，<b>不构成投资建议</b>；行情有延迟，以交易所为准。</p>
 </div>
 
 <div id="toast"></div>
@@ -218,6 +222,41 @@ function normCode(raw) {
     return { ok: false, error: '六位数字但不在沪(6)/深(0,3)/北(4,8)号段' };
   }
   return { ok: false, error: '代码要 6 位数字，可带 sh/sz/bj 前缀' };
+}
+
+
+/** 反推（现金口径，最常用）：想把成本做到 targetCost、手里能动 cash 元 → 最高什么价买、能买多少股 */
+function priceForBudget(input) {
+  const holdShares = num(input.holdShares);
+  const holdCost = num(input.holdCost);
+  const cash = num(input.cash);
+  const targetCost = num(input.targetCost);
+  const errors = [];
+  if (!(holdShares > 0 && holdCost > 0 && cash > 0 && targetCost > 0)) errors.push('持股数、当前成本、可用现金、目标成本都要 >0');
+  else {
+    const denom = holdShares * (holdCost - targetCost) + cash;
+    if (!(denom > 0)) errors.push('现金不够把这个成本做到目标价——目标离当前成本太远了');
+    else {
+      const price = targetCost * cash / denom;
+      if (!(price > 0)) errors.push('算出的买入价不合理，检查目标成本是否填反了');
+      else {
+        const shares = Math.floor(cash / price / 100) * 100;
+        if (shares < 100) errors.push('这些现金连 100 股都买不到');
+        else {
+          const cashUsed = shares * price;
+          const actualCost = (holdShares * holdCost + cashUsed) / (holdShares + shares);
+          const caution = shares > 5 * holdShares
+            ? '⚠ 要买足现有持仓的 ' + (shares / holdShares).toFixed(1) + ' 倍才能做到这个目标，所需买价仅 ' + price.toFixed(3) + ' 元——目标偏激进，建议重新掂量'
+            : null;
+          return { ok: true, price, shares, cashUsed, actualCost, caution,
+            hint: targetCost < holdCost
+              ? '低于这个价买入，成本只会更低（更划算）'
+              : '高于这个价买入，成本只会更高（抬价别超这个线）' };
+        }
+      }
+    }
+  }
+  return { ok: false, errors };
 }
 
 // 买入决策引擎：以专业交易员视角，把盘面 + 估值 + 仓位纪律折成同向的一个分数，
@@ -351,9 +390,9 @@ function quoteFromTencent(v) {
 
 /* app */
 // 补仓成本计算器 · 前端逻辑（构建时与引擎一起内联成单文件）
-/* global calcAvg, sharesForTarget, priceForTarget, normCode, decide, quoteFromTencent, fmtWan */
+/* global calcAvg, priceForBudget, normCode, decide, quoteFromTencent, fmtWan */
 
-var state = { quote: null, lastCalc: null, lastVerdict: null };
+var state = { quote: null, lastVerdict: null };
 
 function el(id) { return document.getElementById(id); }
 function mk(tag, cls, txt) {
@@ -375,64 +414,7 @@ function v(id) { return el(id).value; }
 function money(x) { return x >= 1e8 ? (x / 1e8).toFixed(2) + ' 亿' : x >= 1e4 ? (x / 1e4).toFixed(2) + ' 万' : x.toFixed(2) + ' 元'; }
 function p2(x) { return (x >= 0 ? '+' : '') + x.toFixed(2); }
 
-// ---------- 1️⃣ 成本计算 ----------
-function planInput() {
-  return {
-    holdShares: v('hold-shares'), holdCost: v('hold-cost'),
-    buyPrice: v('buy-price'), buyShares: v('buy-shares'),
-    feeRate: v('fee-rate'), feeMin: v('fee-min'),
-  };
-}
-el('btn-calc').addEventListener('click', function () {
-  var r = calcAvg(planInput());
-  if (!r.ok) { toast(r.errors[0]); return; }
-  state.lastCalc = r;
-  el('calc-out').hidden = false;
-  var nc = el('new-cost');
-  nc.textContent = '新成本 ' + r.newCost.toFixed(3) + ' 元';
-  nc.className = 'big ' + (r.direction === 'down' ? 'good' : r.direction === 'up' ? 'warn' : '');
-  var chips = el('calc-chips');
-  chips.innerHTML = '';
-  chips.appendChild(mk('span', 'chip', '持股 ' + r.newShares.toLocaleString() + ' 股'));
-  chips.appendChild(mk('span', 'chip', '成本变化 ' + p2(r.costDelta) + ' 元（' + p2(r.costMovePct) + '%）'));
-  chips.appendChild(mk('span', 'chip', '新增资金 ' + money(r.addedCash + r.fee)));
-  chips.appendChild(mk('span', 'chip', '总投入 ' + money(r.totalCost)));
-  chips.appendChild(mk('span', 'chip', '按买入价要涨 ' + r.needRisePct.toFixed(2) + '% 才回本'));
-  if (r.fee > 0) chips.appendChild(mk('span', 'chip', '含手续费 ' + r.fee.toFixed(2) + ' 元'));
-  jumpTo(el('calc-out'));
-});
-
-function baseForReverse() {
-  var i = planInput();
-  if (!(Number(i.holdShares) > 0) || !(Number(i.holdCost) > 0) || !(Number(i.buyPrice) > 0)) {
-    toast('先把当前持股、成本价、买入价填好');
-    return null;
-  }
-  return i;
-}
-el('btn-shares').addEventListener('click', function () {
-  var i = baseForReverse();
-  if (!i) return;
-  var r = sharesForTarget({ holdShares: i.holdShares, holdCost: i.holdCost, buyPrice: i.buyPrice, targetCost: v('target-cost') });
-  var out = el('rev-out');
-  out.hidden = false;
-  if (!r.ok) { out.textContent = '⚠ ' + r.errors[0]; return; }
-  out.textContent = '要把成本摊/抬到 ' + v('target-cost') + ' 元：\n'
-    + '需买入 ' + r.shares.toLocaleString() + ' 股（按 100 股取整），动用资金约 ' + money(r.cash)
-    + '。\n精确值 ' + r.exact.toFixed(1) + ' 股；注意目标成本必须落在当前成本与买入价之间。';
-});
-el('btn-price').addEventListener('click', function () {
-  var i = baseForReverse();
-  if (!i) return;
-  var r = priceForTarget({ holdShares: i.holdShares, holdCost: i.holdCost, buyShares: i.buyShares, targetCost: v('target-cost') });
-  var out = el('rev-out');
-  out.hidden = false;
-  if (!r.ok) { out.textContent = '⚠ ' + r.errors[0]; return; }
-  out.textContent = '按买入 ' + Number(i.buyShares).toLocaleString() + ' 股把成本做到 ' + v('target-cost') + ' 元：\n'
-    + '买入价应为 ' + r.price.toFixed(3) + ' 元（挂单前再和盘面对一下）。';
-});
-
-// ---------- 2️⃣ 行情 + 定级 ----------
+// ---------- 1️⃣ 盘面 + 定级 ----------
 function renderQuote(q) {
   var box = el('quote-box');
   box.innerHTML = '';
@@ -460,7 +442,11 @@ function renderQuote(q) {
     tb.appendChild(tr);
   });
   box.appendChild(tb);
-  if (q.price > 0 && !v('d-buy-price')) el('d-buy-price').placeholder = '默认=' + q.price;
+  // 动线衔接：现价即买入参考价
+  if (q.price > 0) {
+    el('buy-price').value = String(q.price);
+    el('bp-src').textContent = '（现价已带入）';
+  }
 }
 
 el('btn-quote').addEventListener('click', function () {
@@ -484,7 +470,7 @@ el('btn-quote').addEventListener('click', function () {
       }
       state.quote = j.data;
       renderQuote(j.data);
-      toast(j.data.name + ' 行情已更新' + (j.data.cached ? '（15 秒缓存）' : ''));
+      toast(j.data.name + ' 盘面已更新' + (j.data.cached ? '（15 秒缓存）' : '') + '，买入价已带入现价');
     }, function (e) {
       btn.disabled = false;
       el('manual-box').hidden = false;
@@ -506,8 +492,8 @@ function manualQuote() {
 el('btn-decide').addEventListener('click', function () {
   var q = state.quote || manualQuote();
   var plan = {
-    buyPrice: v('d-buy-price') || (q && q.price) || v('buy-price'),
-    buyShares: v('d-buy-shares') || v('buy-shares'),
+    buyPrice: (q && q.price) || v('buy-price'),
+    buyShares: v('buy-shares'),
     holdShares: v('hold-shares'), holdCost: v('hold-cost'),
   };
   var d = decide({ quote: q, plan: plan });
@@ -555,8 +541,50 @@ el('btn-copy').addEventListener('click', function () {
   } else fallback();
 });
 
+// ---------- 2️⃣ 买入后成本 ----------
+el('btn-calc').addEventListener('click', function () {
+  var r = calcAvg({
+    holdShares: v('hold-shares'), holdCost: v('hold-cost'),
+    buyPrice: v('buy-price'), buyShares: v('buy-shares'),
+    feeRate: v('fee-rate'), feeMin: v('fee-min'),
+  });
+  if (!r.ok) { toast(r.errors[0]); return; }
+  el('calc-out').hidden = false;
+  var nc = el('new-cost');
+  nc.textContent = '新成本 ' + r.newCost.toFixed(3) + ' 元';
+  nc.className = 'big ' + (r.direction === 'down' ? 'good' : r.direction === 'up' ? 'warn' : '');
+  var chips = el('calc-chips');
+  chips.innerHTML = '';
+  chips.appendChild(mk('span', 'chip', '持股 ' + r.newShares.toLocaleString() + ' 股'));
+  chips.appendChild(mk('span', 'chip', '成本变化 ' + p2(r.costDelta) + ' 元（' + p2(r.costMovePct) + '%）'));
+  chips.appendChild(mk('span', 'chip', '新增资金 ' + money(r.addedCash + r.fee)));
+  chips.appendChild(mk('span', 'chip', '总投入 ' + money(r.totalCost)));
+  chips.appendChild(mk('span', 'chip', '按买入价要涨 ' + r.needRisePct.toFixed(2) + '% 才回本'));
+  if (r.fee > 0) chips.appendChild(mk('span', 'chip', '含手续费 ' + r.fee.toFixed(2) + ' 元'));
+  jumpTo(el('calc-out'));
+});
+
+// ---------- 3️⃣ 反推：目标成本 + 现金 → 应买价 ----------
+el('btn-reverse').addEventListener('click', function () {
+  var r = priceForBudget({
+    holdShares: v('hold-shares'), holdCost: v('hold-cost'),
+    cash: v('cash'), targetCost: v('target-cost'),
+  });
+  var out = el('rev-out');
+  out.hidden = false;
+  if (!r.ok) { out.textContent = '⚠ ' + r.errors[0]; return; }
+  var lines = [
+    '应买价（上限）：' + r.price.toFixed(3) + ' 元/股',
+    '可买：' + r.shares.toLocaleString() + ' 股（整手），动用 ' + money(r.cashUsed) + '，剩 ' + money(Number(v('cash')) - r.cashUsed),
+    '届时持仓成本：' + r.actualCost.toFixed(3) + ' 元（目标 ' + v('target-cost') + '）',
+    r.hint,
+  ];
+  if (r.caution) lines.push(r.caution);
+  out.textContent = lines.join('\n');
+});
+
 // 测试钩子（构建产物里保留，jsdom 断言用）
-window.__bc = { calcAvg: calcAvg, sharesForTarget: sharesForTarget, priceForTarget: priceForTarget, normCode: normCode, decide: decide, quoteFromTencent: quoteFromTencent };
+window.__bc = { calcAvg: calcAvg, priceForBudget: priceForBudget, normCode: normCode, decide: decide, quoteFromTencent: quoteFromTencent };
 
 })()
 </script>

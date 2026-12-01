@@ -46,24 +46,24 @@ test('手续费：万2.5 最低 5 → 900@12 一笔收 5 元', async () => {
   assert.ok(txt(doc, 'new-cost').includes('11.003'), txt(doc, 'new-cost'));
 });
 
-test('反推：目标 11 要买多少股；目标 9.5 按 900 股要什么价', async () => {
+test('反推（主人要的新口径）：目标成本 + 现金 → 应买价/股数/实际成本', async () => {
   const { doc } = boot();
-  set(doc, 'target-cost', '11');
-  doc.getElementById('btn-shares').click();
+  set(doc, 'target-cost', '9.2');
+  set(doc, 'cash', '10800');
+  doc.getElementById('btn-reverse').click();
   await wait(30);
-  assert.ok(txt(doc, 'rev-out').includes('需买入 900 股'), txt(doc, 'rev-out'));
-  set(doc, 'target-cost', '9.5');
-  doc.getElementById('btn-price').click();
-  await wait(30);
-  assert.ok(txt(doc, 'rev-out').includes('9.000 元'), txt(doc, 'rev-out'));
+  const out = txt(doc, 'rev-out');
+  assert.ok(out.includes('8.625 元/股'), out);
+  assert.ok(out.includes('1,200 股'), out);
+  assert.ok(out.includes('9.214'), out);
 });
 
-test('反推防呆：目标成本不在两价之间直接说人话', async () => {
+test('反推防呆：缺现金直接说人话', async () => {
   const { doc } = boot();
-  set(doc, 'target-cost', '13');
-  doc.getElementById('btn-shares').click();
+  set(doc, 'target-cost', '9.2');
+  doc.getElementById('btn-reverse').click();
   await wait(30);
-  assert.ok(txt(doc, 'rev-out').includes('必须落在当前成本与买入价之间'));
+  assert.ok(txt(doc, 'rev-out').includes('都要 >0'), txt(doc, 'rev-out'));
 });
 
 test('代码归一钩子：600519.SH → sh600519', () => {
@@ -86,7 +86,7 @@ test('手填过热盘面 → 不建议：等级严格从分数派生', async () 
   set(doc, 'm-price', '12.5'); set(doc, 'm-prev', '12'); set(doc, 'm-high', '12.6'); set(doc, 'm-low', '11.9');
   set(doc, 'm-pct', '4.2'); set(doc, 'm-vr', '3.1'); set(doc, 'm-to', '18');
   set(doc, 'm-outer', '90000'); set(doc, 'm-inner', '30000'); set(doc, 'm-pe', '95'); set(doc, 'm-pb', '12'); set(doc, 'm-amp', '8');
-  set(doc, 'd-buy-price', '12.55'); set(doc, 'd-buy-shares', '5000');
+  set(doc, 'buy-shares', '5000');
   doc.getElementById('btn-decide').click();
   await wait(30);
   assert.equal(txt(doc, 'v-grade'), '不建议');
@@ -106,4 +106,27 @@ test('复制决策：没跑定级先提示，跑完能出复制反馈', async ()
   doc.getElementById('btn-copy').click();
   await wait(60);
   assert.ok(txt(doc, 'toast').includes('复制'), txt(doc, 'toast'));
+});
+
+test('全动线（stub 行情）：拉盘面 → 现价自动带入买入价 → 定级出结果', async () => {
+  const { window, doc } = boot();
+  window.fetch = async (url) => ({
+    json: async () => ({ ok: true, data: {
+      name: '测试股', code: '600000', price: 8.6, prevClose: 8.5, open: 8.52, high: 8.7, low: 8.4,
+      pct: 1.2, volRatio: 1.4, turnover: 3.2, outer: 52000, inner: 38000, pe: 12.5, pb: 1.1,
+      amp: 3.5, floatCap: 3200, totalCap: 3600, limitUp: 9.35, limitDown: 7.65, amountWan: 150000,
+    } }),
+  });
+  set(doc, 'code', '600000');
+  doc.getElementById('btn-quote').click();
+  await wait(80);
+  assert.ok(txt(doc, 'quote-box').includes('测试股'));
+  assert.equal(doc.getElementById('buy-price').value, '8.6', '现价应自动带入买入价');
+  doc.getElementById('btn-calc').click();
+  await wait(30);
+  assert.ok(txt(doc, 'new-cost').includes('9.300'), txt(doc, 'new-cost'));
+  doc.getElementById('btn-decide').click();
+  await wait(30);
+  assert.ok(['建议', '谨慎', '不建议'].includes(txt(doc, 'v-grade')), txt(doc, 'v-grade'));
+  assert.ok(doc.querySelectorAll('#v-signals .sig').length >= 4);
 });

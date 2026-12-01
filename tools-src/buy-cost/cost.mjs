@@ -99,4 +99,39 @@ function normCode(raw) {
   return { ok: false, error: '代码要 6 位数字，可带 sh/sz/bj 前缀' };
 }
 
-export { calcAvg, sharesForTarget, priceForTarget, normCode, num };
+
+/** 反推（现金口径，最常用）：想把成本做到 targetCost、手里能动 cash 元 → 最高什么价买、能买多少股 */
+function priceForBudget(input) {
+  const holdShares = num(input.holdShares);
+  const holdCost = num(input.holdCost);
+  const cash = num(input.cash);
+  const targetCost = num(input.targetCost);
+  const errors = [];
+  if (!(holdShares > 0 && holdCost > 0 && cash > 0 && targetCost > 0)) errors.push('持股数、当前成本、可用现金、目标成本都要 >0');
+  else {
+    const denom = holdShares * (holdCost - targetCost) + cash;
+    if (!(denom > 0)) errors.push('现金不够把这个成本做到目标价——目标离当前成本太远了');
+    else {
+      const price = targetCost * cash / denom;
+      if (!(price > 0)) errors.push('算出的买入价不合理，检查目标成本是否填反了');
+      else {
+        const shares = Math.floor(cash / price / 100) * 100;
+        if (shares < 100) errors.push('这些现金连 100 股都买不到');
+        else {
+          const cashUsed = shares * price;
+          const actualCost = (holdShares * holdCost + cashUsed) / (holdShares + shares);
+          const caution = shares > 5 * holdShares
+            ? '⚠ 要买足现有持仓的 ' + (shares / holdShares).toFixed(1) + ' 倍才能做到这个目标，所需买价仅 ' + price.toFixed(3) + ' 元——目标偏激进，建议重新掂量'
+            : null;
+          return { ok: true, price, shares, cashUsed, actualCost, caution,
+            hint: targetCost < holdCost
+              ? '低于这个价买入，成本只会更低（更划算）'
+              : '高于这个价买入，成本只会更高（抬价别超这个线）' };
+        }
+      }
+    }
+  }
+  return { ok: false, errors };
+}
+
+export { calcAvg, sharesForTarget, priceForTarget, priceForBudget, normCode, num };
