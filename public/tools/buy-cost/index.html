@@ -116,6 +116,25 @@ a { color:var(--acc); }
 </div>
 
 <div class="card">
+  <h2>4️⃣ 滚动替换模拟器：滚一把摊成本 vs 死拿等目标</h2>
+  <p class="hint" style="margin:0 0 8px">场景：大盘在涨、手里有仓——今天按<b>现价先买 N 股</b>（A 股 T+1：老仓随时可卖，先买后卖合规），涨到<b>目标价卖掉同样 N 股老仓</b>，落袋差价把整体成本压低；对比基准是<b>什么都不动死拿到目标价</b>。现价取 2️⃣ 的买入价（拉过盘面即实时价）。</p>
+  <div class="grid">
+    <div><label>滚动股数（≤当前持股）</label><input id="roll-shares" placeholder="如 300"></div>
+    <div><label>目标卖价</label><input id="sell-target" placeholder="如 13"></div>
+    <div><label>失手回落价（选填）</label><input id="fail-price" placeholder="默认现价×0.97"></div>
+    <div><label>双边费率 %（选填）</label><input id="rate" placeholder="默认 0.1"></div>
+  </div>
+  <div class="row"><button class="p" id="btn-sim" type="button">🎲 模拟对比</button><span class="hint">三情景：达标 / 横盘 / 失手——赔率=达标净赚 ÷ 失手比死拿多亏</span></div>
+  <div id="sim-out" hidden>
+    <div class="row" style="margin-top:4px"><span class="big" id="sim-grade" style="font-size:24px"></span><span class="chip" id="sim-odds"></span></div>
+    <p id="sim-verdict" class="sig zero" style="margin:4px 0"></p>
+    <div id="sim-table"></div>
+    <p class="hint" id="sim-keys"></p>
+    <div class="row"><button id="btn-copy-sim" type="button">📋 复制对比</button></div>
+  </div>
+</div>
+
+<div class="card">
   <p class="hint" style="margin:0">⚠️ 定级只是把盘面与纪律规则化，供决策参考，<b>不构成投资建议</b>；行情有延迟，以交易所为准。</p>
 </div>
 
@@ -123,7 +142,7 @@ a { color:var(--acc); }
 <script>
 (function(){
 "use strict";
-/* engine:cost+decide */
+/* engine:cost+decide+sim */
 // 股票补仓成本引擎：加权平均成本、手续费、反推（要多少股/什么价能摊到目标成本）。
 // 纯函数零依赖，浏览器与 Node 测试共用。
 
@@ -421,6 +440,91 @@ function quoteFromTencent(v) {
   };
 }
 
+// 滚动替换模拟器：现有持仓下，趁涨势按现价买 N 股，涨到目标价卖掉 N 股老仓（A股 T+1：今天买不能卖、老仓随时可卖，先买后卖合规）。
+// 对比基准 B：什么都不动，死拿到目标价。输出三情景（达标 / 横盘 / 失手回落到失败价）+ 赔率结论。
+// 费用用双边综合费率%（佣金双边+卖出印花税估算，默认 0.1），买卖都按成交额比例收。
+
+function num(v) {
+  if (typeof v === 'number') return v;
+  const s = String(v ?? '').trim().replace(/,/g, '');
+  if (s === '') return NaN;
+  return Number(s);
+}
+
+function rollSim(input) {
+  const holdShares = num(input.holdShares);
+  const holdCost = num(input.holdCost);
+  const buyPrice = num(input.buyPrice);
+  const rollShares = num(input.rollShares);
+  const sellTarget = num(input.sellTarget);
+  const failPrice = num(input.failPrice);
+  const rate = input.rate == null || input.rate === '' ? 0.1 : num(input.rate);
+  const errors = [];
+  if (!(holdShares > 0 && holdCost > 0)) errors.push('当前持股与成本要 >0');
+  if (!(buyPrice > 0)) errors.push('现价（买入价）要 >0');
+  if (!(rollShares > 0)) errors.push('滚动股数要 >0（且别超过持股数，卖不出老仓就没得换）');
+  if (!(sellTarget > buyPrice)) errors.push('目标卖价必须高于现价，否则不叫滚动叫送钱');
+  if (Number.isFinite(failPrice) && failPrice >= buyPrice) errors.push('失败情景价应低于现价（这是回落假设）');
+  if (rollShares > holdShares) errors.push('滚动股数超过持仓：多出的部分是净加仓，模拟只算替换部分');
+  if (rate < 0 || rate > 2) errors.push('双边综合费率按百分比填 0~2（默认 0.1）');
+  if (errors.length) return { ok: false, errors };
+
+  const fail = Number.isFinite(failPrice) ? failPrice : buyPrice * 0.97;
+  const feeBuy = buyPrice * rollShares * rate / 100;
+  const feeSell = sellTarget * rollShares * rate / 100;
+  const gross = (sellTarget - buyPrice) * rollShares;
+  const net = gross - feeBuy - feeSell;
+
+  // A · 达标：总股数不变，净落袋现金把成本压低
+  const newCostWin = (holdShares * holdCost - net) / holdShares;
+  const costDrop = newCostWin - holdCost;
+
+  // A · 失手：没涨反跌到 fail，N 股套住，成本变加权平均（比原来还高）
+  const newCostStuck = (holdShares * holdCost + buyPrice * rollShares + feeBuy) / (holdShares + rollShares);
+  const extraLossVsHold = (buyPrice - fail) * rollShares + feeBuy; // 相对死拿多亏的钱
+  const stuckCostRise = newCostStuck - holdCost;
+
+  // B · 死拿：成本不动，达标时只是浮盈
+  const holdPnlWin = (sellTarget - holdCost) * holdShares;
+
+  // 关键阈值
+  const rr = rate / 100;
+  const breakevenSell = buyPrice * (1 + rr) / (1 - rr); // 净落袋=0 的卖价：S(1-r)=B(1+r)
+  const spreadPct = (sellTarget / buyPrice - 1) * 100;
+  const reward = net;
+  const risk = extraLossVsHold;
+  const odds = risk > 0 ? reward / risk : Infinity;
+
+  let verdict, grade;
+  if (spreadPct < 1) {
+    verdict = `价差只有 ${spreadPct.toFixed(2)}%，扣完双边费用基本白忙——为这点摊薄多扛 N 股敞口不值，死拿（B）`;
+    grade = '不建议滚';
+  } else if (odds >= 2) {
+    verdict = `赔率 ${odds.toFixed(1)}（赚 ${fmtY(reward)} vs 风险 ${fmtY(risk)}），达标能摊薄成本 ${(-costDrop).toFixed(3)} 元/股：可以滚，但失手价一到就认，别把替换滚成加仓`;
+    grade = '值得滚';
+  } else if (odds >= 1) {
+    verdict = `赔率 ${odds.toFixed(1)}，勉强打平：只有对达标把握很高才滚，否则死拿（B）`;
+    grade = '勉强';
+  } else {
+    verdict = `赔率 ${odds.toFixed(1)} 不到 1：失手多亏的钱比达标赚的还多，这是送钱结构，死拿（B）`;
+    grade = '不建议滚';
+  }
+
+  return {
+    ok: true, grade, verdict,
+    spreadPct, odds, breakevenSell,
+    win: { newCost: newCostWin, costDrop, net, gross, fees: feeBuy + feeSell, tiedCash: buyPrice * rollShares + feeBuy, holdPnlWin },
+    stuck: { newCost: newCostStuck, costRise: stuckCostRise, extraLoss: extraLossVsHold, fail },
+    flat: { newCost: newCostStuck, note: '横盘不卖：滚动部分变成净加仓，成本按加权抬高' },
+  };
+}
+
+function fmtY(x) {
+  if (Math.abs(x) >= 1e8) return (x / 1e8).toFixed(2) + ' 亿';
+  if (Math.abs(x) >= 1e4) return (x / 1e4).toFixed(2) + ' 万';
+  return x.toFixed(0) + ' 元';
+}
+
 /* app */
 // 补仓成本计算器 · 前端逻辑（构建时与引擎一起内联成单文件）
 /* global calcAvg, priceForBudget, normCode, decide, quoteFromTencent, fmtWan */
@@ -627,8 +731,73 @@ el('btn-reverse').addEventListener('click', function () {
   out.textContent = lines.join('\n');
 });
 
+// ---------- 4️⃣ 滚动替换模拟 ----------
+var lastSim = null;
+el('btn-sim').addEventListener('click', function () {
+  var r = rollSim({
+    holdShares: v('hold-shares'), holdCost: v('hold-cost'),
+    buyPrice: v('buy-price'), rollShares: v('roll-shares'),
+    sellTarget: v('sell-target'), failPrice: v('fail-price'), rate: v('rate'),
+  });
+  if (!r.ok) { toast(r.errors[0]); return; }
+  lastSim = r;
+  el('sim-out').hidden = false;
+  var g = el('sim-grade');
+  g.textContent = r.grade;
+  g.className = 'big ' + (r.grade === '值得滚' ? 'good' : r.grade === '勉强' ? 'warn' : 'bad');
+  el('sim-odds').textContent = '赔率 ' + (r.odds > 99 ? '∞' : r.odds.toFixed(1)) + ' · 价差 ' + r.spreadPct.toFixed(2) + '%';
+  el('sim-verdict').textContent = r.verdict;
+  var rows = [
+    ['情景', 'A · 滚动替换', 'B · 死拿'],
+    ['✅ 达标（涨到目标价）',
+      '成本 ' + r.win.newCost.toFixed(3) + '（摊薄 ' + (-r.win.costDrop).toFixed(3) + '/股）；净落袋 ' + fmtY(r.win.net) + '，占用资金 ' + fmtY(r.win.tiedCash),
+      '成本不变 ' + Number(v('hold-cost')).toFixed(3) + '；' + (r.win.holdPnlWin >= 0 ? '浮盈 ' : '仍是浮亏 ') + fmtY(Math.abs(r.win.holdPnlWin)) + '（未落袋）'],
+    ['➖ 横盘（没涨没跌）',
+      '滚动变净加仓：成本 ' + r.flat.newCost.toFixed(3) + (r.flat.newCost < Number(v('hold-cost')) ? '（买在成本下方，账面摊薄了但没落袋现金）' : '（抬高 ' + (r.flat.newCost - Number(v('hold-cost'))).toFixed(3) + '/股）'),
+      '成本不变'],
+    ['❌ 失手（跌到 ' + r.stuck.fail.toFixed(2) + '）',
+      '成本 ' + r.stuck.newCost.toFixed(3) + (r.stuck.costRise > 0 ? '（比死拿高 ' + r.stuck.costRise.toFixed(3) + '/股）' : '（低于原成本，但白多扛 300 股敞口）') + '比死拿多亏 ' + fmtY(r.stuck.extraLoss),
+      '成本不变，亏得少 ' + fmtY(r.stuck.extraLoss)],
+  ];
+  var tb = mk('table', 'q');
+  rows.forEach(function (rr, i) {
+    var tr = document.createElement('tr');
+    rr.forEach(function (c) {
+      var td = document.createElement('td');
+      if (i === 0) td.innerHTML = '<b>' + c + '</b>';
+      else td.innerHTML = i === 1 ? '<span class="hint">' + c + '</span>' : c;
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+  el('sim-table').innerHTML = '';
+  el('sim-table').appendChild(tb);
+  el('sim-keys').textContent = '关键阈值：保本卖价 ' + r.breakevenSell.toFixed(3) + '（低于它滚了白滚）；失手价假设 ' + r.stuck.fail.toFixed(3) + '；双边费用按 ' + r.win.fees.toFixed(2) + ' 元计。';
+  jumpTo(el('sim-out'));
+});
+el('btn-copy-sim').addEventListener('click', function () {
+  if (!lastSim) { toast('先跑一次模拟'); return; }
+  var t = '【滚动替换 vs 死拿】' + lastSim.grade + '（赔率 ' + (lastSim.odds > 99 ? '∞' : lastSim.odds.toFixed(1)) + '，价差 ' + lastSim.spreadPct.toFixed(2) + '%）\n'
+    + '达标：成本 ' + lastSim.win.newCost.toFixed(3) + '（摊薄 ' + (-lastSim.win.costDrop).toFixed(3) + '/股），净落袋 ' + fmtY(lastSim.win.net) + '，占用 ' + fmtY(lastSim.win.tiedCash) + '\n'
+    + '横盘：滚动变净加仓，成本 ' + lastSim.flat.newCost.toFixed(3) + '\n'
+    + '失手（' + lastSim.stuck.fail.toFixed(2) + '）：成本 ' + lastSim.stuck.newCost.toFixed(3) + '，比死拿多亏 ' + fmtY(lastSim.stuck.extraLoss) + '\n'
+    + '保本卖价 ' + lastSim.breakevenSell.toFixed(3) + '\n' + lastSim.verdict
+    + '\n（工具规则化输出，不构成投资建议）';
+  function fallback() {
+    var ta = document.createElement('textarea');
+    ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    toast(ok ? '对比已复制' : '复制失败，长按选中手动复制');
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).then(function () { toast('对比已复制'); }, fallback);
+  } else fallback();
+});
+
 // 测试钩子（构建产物里保留，jsdom 断言用）
-window.__bc = { calcAvg: calcAvg, priceForBudget: priceForBudget, normCode: normCode, decide: decide, quoteFromTencent: quoteFromTencent };
+window.__bc = { calcAvg: calcAvg, priceForBudget: priceForBudget, normCode: normCode, decide: decide, quoteFromTencent: quoteFromTencent, rollSim: rollSim };
 
 })()
 </script>

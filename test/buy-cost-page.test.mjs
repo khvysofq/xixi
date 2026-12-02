@@ -130,3 +130,29 @@ test('全动线（stub 行情）：拉盘面 → 现价自动带入买入价 →
   assert.ok(['建议', '谨慎', '不建议'].includes(txt(doc, 'v-grade')), txt(doc, 'v-grade'));
   assert.ok(doc.querySelectorAll('#v-signals .sig').length >= 4);
 });
+
+test('滚动模拟卡：主人场景出三情景表+结论，复制可用', async () => {
+  const { doc } = boot();
+  set(doc, 'roll-shares', '300');
+  set(doc, 'sell-target', '13');
+  set(doc, 'fail-price', '11.5');
+  doc.getElementById('btn-sim').click();
+  await wait(40);
+  assert.equal(txt(doc, 'sim-grade'), '勉强');
+  const table = txt(doc, 'sim-table');
+  assert.ok(table.includes('9.675'), table.slice(0, 200));
+  assert.ok(table.includes('10.503'), table.slice(0, 200));
+  assert.ok(table.includes('154 元') || table.includes('153.6'), table.slice(0, 300));
+  doc.getElementById('btn-copy-sim').click();
+  await wait(60);
+  assert.ok(txt(doc, 'toast').includes('复制'), txt(doc, 'toast'));
+});
+
+test('滚动模拟防呆：目标价不高于现价，toast 说人话', async () => {
+  const { doc } = boot();
+  set(doc, 'roll-shares', '300');
+  set(doc, 'sell-target', '11');
+  doc.getElementById('btn-sim').click();
+  await wait(40);
+  assert.ok(txt(doc, 'toast').includes('不叫滚动叫送钱'), txt(doc, 'toast'));
+});

@@ -203,5 +203,70 @@ el('btn-reverse').addEventListener('click', function () {
   out.textContent = lines.join('\n');
 });
 
+// ---------- 4️⃣ 滚动替换模拟 ----------
+var lastSim = null;
+el('btn-sim').addEventListener('click', function () {
+  var r = rollSim({
+    holdShares: v('hold-shares'), holdCost: v('hold-cost'),
+    buyPrice: v('buy-price'), rollShares: v('roll-shares'),
+    sellTarget: v('sell-target'), failPrice: v('fail-price'), rate: v('rate'),
+  });
+  if (!r.ok) { toast(r.errors[0]); return; }
+  lastSim = r;
+  el('sim-out').hidden = false;
+  var g = el('sim-grade');
+  g.textContent = r.grade;
+  g.className = 'big ' + (r.grade === '值得滚' ? 'good' : r.grade === '勉强' ? 'warn' : 'bad');
+  el('sim-odds').textContent = '赔率 ' + (r.odds > 99 ? '∞' : r.odds.toFixed(1)) + ' · 价差 ' + r.spreadPct.toFixed(2) + '%';
+  el('sim-verdict').textContent = r.verdict;
+  var rows = [
+    ['情景', 'A · 滚动替换', 'B · 死拿'],
+    ['✅ 达标（涨到目标价）',
+      '成本 ' + r.win.newCost.toFixed(3) + '（摊薄 ' + (-r.win.costDrop).toFixed(3) + '/股）；净落袋 ' + fmtY(r.win.net) + '，占用资金 ' + fmtY(r.win.tiedCash),
+      '成本不变 ' + Number(v('hold-cost')).toFixed(3) + '；' + (r.win.holdPnlWin >= 0 ? '浮盈 ' : '仍是浮亏 ') + fmtY(Math.abs(r.win.holdPnlWin)) + '（未落袋）'],
+    ['➖ 横盘（没涨没跌）',
+      '滚动变净加仓：成本 ' + r.flat.newCost.toFixed(3) + (r.flat.newCost < Number(v('hold-cost')) ? '（买在成本下方，账面摊薄了但没落袋现金）' : '（抬高 ' + (r.flat.newCost - Number(v('hold-cost'))).toFixed(3) + '/股）'),
+      '成本不变'],
+    ['❌ 失手（跌到 ' + r.stuck.fail.toFixed(2) + '）',
+      '成本 ' + r.stuck.newCost.toFixed(3) + (r.stuck.costRise > 0 ? '（比死拿高 ' + r.stuck.costRise.toFixed(3) + '/股）' : '（低于原成本，但白多扛 300 股敞口）') + '比死拿多亏 ' + fmtY(r.stuck.extraLoss),
+      '成本不变，亏得少 ' + fmtY(r.stuck.extraLoss)],
+  ];
+  var tb = mk('table', 'q');
+  rows.forEach(function (rr, i) {
+    var tr = document.createElement('tr');
+    rr.forEach(function (c) {
+      var td = document.createElement('td');
+      if (i === 0) td.innerHTML = '<b>' + c + '</b>';
+      else td.innerHTML = i === 1 ? '<span class="hint">' + c + '</span>' : c;
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+  el('sim-table').innerHTML = '';
+  el('sim-table').appendChild(tb);
+  el('sim-keys').textContent = '关键阈值：保本卖价 ' + r.breakevenSell.toFixed(3) + '（低于它滚了白滚）；失手价假设 ' + r.stuck.fail.toFixed(3) + '；双边费用按 ' + r.win.fees.toFixed(2) + ' 元计。';
+  jumpTo(el('sim-out'));
+});
+el('btn-copy-sim').addEventListener('click', function () {
+  if (!lastSim) { toast('先跑一次模拟'); return; }
+  var t = '【滚动替换 vs 死拿】' + lastSim.grade + '（赔率 ' + (lastSim.odds > 99 ? '∞' : lastSim.odds.toFixed(1)) + '，价差 ' + lastSim.spreadPct.toFixed(2) + '%）\n'
+    + '达标：成本 ' + lastSim.win.newCost.toFixed(3) + '（摊薄 ' + (-lastSim.win.costDrop).toFixed(3) + '/股），净落袋 ' + fmtY(lastSim.win.net) + '，占用 ' + fmtY(lastSim.win.tiedCash) + '\n'
+    + '横盘：滚动变净加仓，成本 ' + lastSim.flat.newCost.toFixed(3) + '\n'
+    + '失手（' + lastSim.stuck.fail.toFixed(2) + '）：成本 ' + lastSim.stuck.newCost.toFixed(3) + '，比死拿多亏 ' + fmtY(lastSim.stuck.extraLoss) + '\n'
+    + '保本卖价 ' + lastSim.breakevenSell.toFixed(3) + '\n' + lastSim.verdict
+    + '\n（工具规则化输出，不构成投资建议）';
+  function fallback() {
+    var ta = document.createElement('textarea');
+    ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    toast(ok ? '对比已复制' : '复制失败，长按选中手动复制');
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).then(function () { toast('对比已复制'); }, fallback);
+  } else fallback();
+});
+
 // 测试钩子（构建产物里保留，jsdom 断言用）
-window.__bc = { calcAvg: calcAvg, priceForBudget: priceForBudget, normCode: normCode, decide: decide, quoteFromTencent: quoteFromTencent };
+window.__bc = { calcAvg: calcAvg, priceForBudget: priceForBudget, normCode: normCode, decide: decide, quoteFromTencent: quoteFromTencent, rollSim: rollSim };

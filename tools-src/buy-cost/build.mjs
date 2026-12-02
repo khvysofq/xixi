@@ -15,12 +15,13 @@ function moduleToClassic(src) {
 }
 
 const engine = moduleToClassic(fs.readFileSync(path.join(root, 'cost.mjs'), 'utf8'))
-  + '\n' + moduleToClassic(fs.readFileSync(path.join(root, 'decide.mjs'), 'utf8'));
+  + '\n' + moduleToClassic(fs.readFileSync(path.join(root, 'decide.mjs'), 'utf8'))
+  + '\n' + moduleToClassic(fs.readFileSync(path.join(root, 'sim.mjs'), 'utf8'));
 const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const out = html.replace('<script type="module" src="app.js"></script>',
-  () => tag('(function(){\n"use strict";\n/* engine:cost+decide */\n' + engine + '\n/* app */\n' + app + '\n})()'));
+  () => tag('(function(){\n"use strict";\n/* engine:cost+decide+sim */\n' + engine + '\n/* app */\n' + app + '\n})()'));
 
 if (/<script[^>]+src=/.test(out) || /type="module"/.test(out) || /href="http/.test(out)) {
   console.error('⚠ 产物里仍有外部引用，离线双击会白屏'); process.exit(1);

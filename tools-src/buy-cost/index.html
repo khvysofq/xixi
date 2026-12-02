@@ -116,6 +116,25 @@ a { color:var(--acc); }
 </div>
 
 <div class="card">
+  <h2>4️⃣ 滚动替换模拟器：滚一把摊成本 vs 死拿等目标</h2>
+  <p class="hint" style="margin:0 0 8px">场景：大盘在涨、手里有仓——今天按<b>现价先买 N 股</b>（A 股 T+1：老仓随时可卖，先买后卖合规），涨到<b>目标价卖掉同样 N 股老仓</b>，落袋差价把整体成本压低；对比基准是<b>什么都不动死拿到目标价</b>。现价取 2️⃣ 的买入价（拉过盘面即实时价）。</p>
+  <div class="grid">
+    <div><label>滚动股数（≤当前持股）</label><input id="roll-shares" placeholder="如 300"></div>
+    <div><label>目标卖价</label><input id="sell-target" placeholder="如 13"></div>
+    <div><label>失手回落价（选填）</label><input id="fail-price" placeholder="默认现价×0.97"></div>
+    <div><label>双边费率 %（选填）</label><input id="rate" placeholder="默认 0.1"></div>
+  </div>
+  <div class="row"><button class="p" id="btn-sim" type="button">🎲 模拟对比</button><span class="hint">三情景：达标 / 横盘 / 失手——赔率=达标净赚 ÷ 失手比死拿多亏</span></div>
+  <div id="sim-out" hidden>
+    <div class="row" style="margin-top:4px"><span class="big" id="sim-grade" style="font-size:24px"></span><span class="chip" id="sim-odds"></span></div>
+    <p id="sim-verdict" class="sig zero" style="margin:4px 0"></p>
+    <div id="sim-table"></div>
+    <p class="hint" id="sim-keys"></p>
+    <div class="row"><button id="btn-copy-sim" type="button">📋 复制对比</button></div>
+  </div>
+</div>
+
+<div class="card">
   <p class="hint" style="margin:0">⚠️ 定级只是把盘面与纪律规则化，供决策参考，<b>不构成投资建议</b>；行情有延迟，以交易所为准。</p>
 </div>
 

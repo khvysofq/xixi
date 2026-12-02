@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { calcAvg, sharesForTarget, priceForTarget, priceForBudget, normCode } from '../tools-src/buy-cost/cost.mjs';
 import { decide, quoteFromTencent, fmtWan } from '../tools-src/buy-cost/decide.mjs';
+import { rollSim, fmtY } from '../tools-src/buy-cost/sim.mjs';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 
@@ -193,4 +194,50 @@ test('买入金额超可用现金：判方案不可行而不是百分比笑话',
   const d = decide({ quote: q, plan: { buyPrice: 1482.8, buyShares: 100, holdShares: 900, holdCost: 1650, cash: 15000 } });
   const x = d.signals.find((s) => s.name === '现金动用');
   assert.ok(x && x.delta === -2 && x.text.includes('方案不可行'), JSON.stringify(x));
+});
+
+/* ---------- 滚动替换模拟器 ---------- */
+
+test('滚动模拟：900@10、现价12滚300到13、失手11.5 —— 数字全部独立复核', () => {
+  const r = rollSim({ holdShares: 900, holdCost: 10, buyPrice: 12, rollShares: 300, sellTarget: 13, failPrice: 11.5 });
+  assert.equal(r.ok, true);
+  const net = (13 - 12) * 300 - (12 * 300 + 13 * 300) * 0.001;
+  assert.ok(Math.abs(r.win.net - net) < 1e-6, String(r.win.net));
+  assert.ok(Math.abs(r.win.newCost - (9000 - net) / 900) < 1e-9);
+  const stuckCost = (9000 + 12 * 300 + 12 * 300 * 0.001) / 1200;
+  assert.ok(Math.abs(r.stuck.newCost - stuckCost) < 1e-9, String(r.stuck.newCost));
+  const extra = (12 - 11.5) * 300 + 12 * 300 * 0.001;
+  assert.ok(Math.abs(r.stuck.extraLoss - extra) < 1e-6);
+  assert.ok(Math.abs(r.odds - net / extra) < 1e-6, String(r.odds));
+  assert.equal(r.grade, '勉强');
+});
+
+test('滚动模拟：价差不足 1% 直接劝退', () => {
+  const r = rollSim({ holdShares: 900, holdCost: 10, buyPrice: 12, rollShares: 300, sellTarget: 12.1, failPrice: 11.5 });
+  assert.equal(r.grade, '不建议滚');
+  assert.ok(r.verdict.includes('白忙'), r.verdict);
+});
+
+test('滚动模拟：大价差小回落 → 值得滚', () => {
+  const r = rollSim({ holdShares: 900, holdCost: 10, buyPrice: 12, rollShares: 300, sellTarget: 15, failPrice: 11.9 });
+  assert.equal(r.grade, '值得滚', JSON.stringify({ o: r.odds, v: r.verdict }));
+  assert.ok(r.odds >= 2);
+});
+
+test('滚动模拟：保本卖价公式 S=B(1+r)/(1-r)', () => {
+  const r = rollSim({ holdShares: 900, holdCost: 10, buyPrice: 12, rollShares: 300, sellTarget: 13 });
+  assert.ok(Math.abs(r.breakevenSell - 12 * 1.001 / 0.999) < 1e-6, String(r.breakevenSell));
+  // 默认失手价 = 现价×0.97
+  assert.ok(Math.abs(r.stuck.fail - 11.64) < 1e-9);
+});
+
+test('滚动模拟防呆：目标≤现价、滚超持仓、失手价高于现价都拦', () => {
+  assert.equal(rollSim({ holdShares: 900, holdCost: 10, buyPrice: 12, rollShares: 300, sellTarget: 12 }).ok, false);
+  assert.equal(rollSim({ holdShares: 900, holdCost: 10, buyPrice: 12, rollShares: 1000, sellTarget: 13 }).ok, false);
+  assert.equal(rollSim({ holdShares: 900, holdCost: 10, buyPrice: 12, rollShares: 300, sellTarget: 13, failPrice: 12.5 }).ok, false);
+});
+
+test('fmtY：负数也带单位（亏 1536 元）', () => {
+  assert.equal(fmtY(-1536), '-1536 元');
+  assert.equal(fmtY(-25000), '-2.50 万');
 });
